@@ -128,6 +128,9 @@ function ensureRuntime() {
 
 const runtimeDir = ensureRuntime();
 
+// Let server.mjs know it runs as the standalone app: it then opens the browser by default.
+process.env.PILOT_LAUNCHED = "1";
+
 // server.mjs parses process.argv.slice(2). Depending on the Node version, a SEA binary either
 // sets argv[1] to the binary path (newer) or to the first user argument (older), so normalise.
 const invokedAs = process.argv[1];

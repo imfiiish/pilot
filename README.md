@@ -44,7 +44,8 @@ npm start -- --open
 | `-p, --port <port>` | Port to listen on, default `3141` |
 | `--host <host>` | Address to bind, default `0.0.0.0` |
 | `-C, --cwd <dir>` | Initial workspace, default current directory |
-| `--open` | Open in the system browser |
+| `--open` | Open in the system browser (default when started as the `pilot` binary) |
+| `--no-open` | Do not open a browser |
 
 During development, use `npm run dev` (`node --watch`); refresh the browser after changing frontend files.
 
@@ -91,9 +92,12 @@ Copy it anywhere and start it from any directory:
 
 ```bash
 cd ~/some/project
-pilot                 # listens on 3141 by default, starts in the current directory
+pilot                 # listens on 3141 and opens the browser, starting in the current directory
 pilot -p 8080 --open
+pilot -p 8080 --no-open
 ```
+
+If the port is already taken by another `pilot`/pi web instance, `pilot` does not start a second copy: it detects the running server and opens it in the browser instead. A different program on that port is still reported as an error.
 
 > `--install` writes to `~/.local/bin`. If that directory is not in your `PATH`, add this line to `~/.config/fish/config.fish` (or `~/.bashrc`):
 > `contains $HOME/.local/bin $PATH; or set -gx PATH $HOME/.local/bin $PATH`

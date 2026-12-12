@@ -8,6 +8,7 @@
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,12 +25,19 @@ import { inspectImageTool } from "./inspect-image.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/** Marker returned by /api/health so a second invocation can recognise this server. */
+const APP_ID = "pilot";
+
 // ---------------------------------------------------------------------------
 // CLI arguments
 // ---------------------------------------------------------------------------
 
+// The standalone `pilot` executable opens the browser by default (the launcher sets PILOT_LAUNCHED);
+// `npm start` stays quiet and only opens it with an explicit --open.
+const LAUNCHED_AS_APP = process.env.PILOT_LAUNCHED === "1";
+
 function parseArgs(argv) {
-	const opts = { port: 3141, host: "0.0.0.0", cwd: process.cwd(), open: false };
+	const opts = { port: 3141, host: "0.0.0.0", cwd: process.cwd(), open: LAUNCHED_AS_APP };
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		const next = () => {
@@ -52,6 +60,9 @@ function parseArgs(argv) {
 			case "--open":
 				opts.open = true;
 				break;
+			case "--no-open":
+				opts.open = false;
+				break;
 			case "--help":
 			case "-h":
 				console.log(`pi web — web UI for the Pi coding agent
@@ -62,7 +73,8 @@ Options:
   -p, --port <port>   Port to listen on (default: 3141)
       --host <host>   Host/interface to bind (default: 0.0.0.0)
   -C, --cwd <dir>     Initial workspace (default: current directory)
-      --open          Open the UI in your browser
+      --open          Open the UI in your browser (default for the pilot binary)
+      --no-open       Do not open a browser
   -h, --help          Show this help`);
 				process.exit(0);
 			default:
@@ -716,6 +728,11 @@ const wrap = (handler) => (req, res, next) => {
 	});
 };
 
+app.get("/api/health", (_req, res) => {
+	// Used by a second `pilot` invocation to recognise an already running instance on its port.
+	res.json({ app: APP_ID, pid: process.pid, version: VERSION });
+});
+
 app.get("/api/bootstrap", wrap(async (_req, res) => {
 	const models = await getModels();
 	const groups = await listWorkspaceGroups();
@@ -1113,9 +1130,65 @@ sweeper.unref();
 // Listen + shutdown
 // ---------------------------------------------------------------------------
 
-const server = app.listen(opts.port, opts.host, () => {
+function displayUrl() {
 	const displayHost = opts.host === "0.0.0.0" || opts.host === "::" ? "localhost" : opts.host;
-	const url = `http://${displayHost}:${opts.port}/`;
+	return `http://${displayHost}:${opts.port}/`;
+}
+
+/** Open a URL in the system browser; never fatal (headless hosts simply ignore it). */
+function openBrowser(url) {
+	const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
+	try {
+		const child = spawn(command, [url], { stdio: "ignore", detached: true });
+		child.on("error", () => {});
+		child.unref();
+	} catch {
+		// ignore: no browser available
+	}
+}
+
+/** Is the thing listening at this URL another pi web instance? */
+async function isPilotInstance(url) {
+	const candidates = [url];
+	try {
+		// `localhost` may resolve to ::1 while the running server is bound to 0.0.0.0 only.
+		const fallback = new URL(url);
+		if (fallback.hostname === "localhost") {
+			fallback.hostname = "127.0.0.1";
+			candidates.push(fallback.href);
+		}
+	} catch {
+		// keep the original URL only
+	}
+	for (const candidate of candidates) {
+		if (await probePilot(candidate)) return true;
+	}
+	return false;
+}
+
+async function probePilot(url) {
+	const probe = { signal: AbortSignal.timeout(3000) };
+	try {
+		const health = await fetch(new URL("api/health", url), probe);
+		if (health.ok && (await health.json())?.app === APP_ID) return true;
+	} catch {
+		return false;
+	}
+	// Fallback for instances built before /api/health existed: recognise the UI by its title.
+	try {
+		const page = await fetch(url, probe);
+		if (!page.ok) return false;
+		return (await page.text()).includes("<title>pi web</title>");
+	} catch {
+		return false;
+	}
+}
+
+// Use http.createServer(app) instead of app.listen(): Express 5 also calls the listen callback on
+// 'error' (e.g. EADDRINUSE), which would print the banner and open a browser for a failed start.
+const server = http.createServer(app);
+server.listen(opts.port, opts.host, () => {
+	const url = displayUrl();
 	console.log("");
 	console.log("  π  pi web");
 	console.log(`     ${url}`);
@@ -1125,17 +1198,25 @@ const server = app.listen(opts.port, opts.host, () => {
 		console.log("     warning: listening on a non-loopback interface; anyone who can reach this port can use the agent.");
 	}
 	console.log("");
-	if (opts.open) {
-		const command =
-			process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-		import("node:child_process")
-			.then(({ spawn }) => spawn(command, [url], { stdio: "ignore", detached: true }).unref())
-			.catch(() => {});
-	}
+	if (opts.open) openBrowser(url);
 });
 
 server.on("error", (error) => {
-	if (error.code === "EADDRINUSE") die(`Port ${opts.port} is already in use. Try --port <port>.`);
+	if (error.code === "EADDRINUSE") {
+		// The port may belong to an instance we already started: reuse it and jump to the web UI
+		// instead of failing (checked asynchronously since it needs a network round trip).
+		isPilotInstance(displayUrl()).then((reusable) => {
+			if (!reusable) die(`Port ${opts.port} is already in use. Try --port <port>.`);
+			const url = displayUrl();
+			console.log("");
+			console.log("  π  pi web — already running");
+			console.log(`     ${url}`);
+			console.log("");
+			if (opts.open) openBrowser(url);
+			process.exit(0);
+		});
+		return;
+	}
 	die(errorMessage(error));
 });
 
