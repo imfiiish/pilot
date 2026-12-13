@@ -20,6 +20,8 @@ import {
 	VERSION,
 } from "@earendil-works/pi-coding-agent";
 
+import { inspectImageTool } from "./inspect-image.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // ---------------------------------------------------------------------------
@@ -441,6 +443,7 @@ async function createSessionRecord({ sessionPath, workspaceId } = {}) {
 		cwd: sessionCwd,
 		modelRuntime,
 		sessionManager: manager,
+		customTools: [inspectImageTool],
 	});
 
 	const record = {
@@ -538,6 +541,7 @@ async function replaceSession(record, sessionPath) {
 		cwd: record.cwd,
 		modelRuntime,
 		sessionManager: manager,
+		customTools: [inspectImageTool],
 	});
 
 	const previous = record.session;

@@ -51,7 +51,7 @@ function sizeLabel(bytes) {
 
 function copyRuntime() {
 	fs.mkdirSync(STAGE, { recursive: true });
-	for (const name of ["server.mjs", "package.json"]) {
+	for (const name of ["server.mjs", "package.json", "inspect-image.mjs"]) {
 		fs.copyFileSync(path.join(ROOT, name), path.join(STAGE, name));
 	}
 	fs.copyFileSync(path.join(ROOT, "scripts", "pilot-bootstrap.cjs"), path.join(STAGE, "bootstrap.cjs"));

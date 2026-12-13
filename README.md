@@ -16,6 +16,7 @@ A local web UI for the [Pi coding agent](https://pi.dev). Built on the `@earendi
 - **Run controls**: abort the current run, compact context manually, or export the session as a standalone HTML file.
 - **Queued messages**: keep sending messages while Pi is working, choosing `follow up` (wait until the current task finishes) or `steer` (insert after the current turn).
 - **Image attachments**: click `+`, paste, or drag and drop images as visual input.
+- **`inspect_image` tool**: the agent can analyze screenshots and other images through a separate vision call that returns only text, so image bytes never enter the main conversation. This keeps long, image-heavy sessions fast and cheap; the tool supports batching several files per call and caching repeated questions. See [Image inspection](#image-inspection).
 - **Stats bar**: token usage, cache hits, cost, context usage, and tool call count.
 - **Responsive layout**: two columns on desktop, drawer-style sidebar on mobile.
 
@@ -46,6 +47,36 @@ npm start -- --open
 | `--open` | Open in the system browser |
 
 During development, use `npm run dev` (`node --watch`); refresh the browser after changing frontend files.
+
+## Image inspection
+
+Pilot registers an `inspect_image` tool in every session. Instead of `read`ing a
+screenshot (which embeds the image in the transcript and re-sends it on every
+later turn), the agent can call:
+
+```json
+{
+  "paths": ["/tmp/hero.png", "/tmp/mobile.png"],
+  "question": "Does the header overlap the primary button? Reply PASS/FAIL with coordinates.",
+  "format": "text"
+}
+```
+
+The tool reads the files, optionally downscales them to 1600 px, sends them in a
+single nested vision request, and returns only the model's text answer. Main
+conversation context stays image-free.
+
+Options:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `paths` | required | 1–32 image files (PNG, JPEG, GIF, WebP, BMP) |
+| `question` | describe the image | What to find out; concrete questions work best |
+| `format` | `text` | `json` asks for a single JSON object |
+| `model` | current model | `provider/modelId` override for a different vision model |
+| `maxTokens` | `1536` | Output limit for the nested call |
+| `resize` | `true` | Downscale before sending |
+| `cache` | `true` | Reuse results for identical files + question + model |
 
 ## Build a single-file executable (pilot)
 

@@ -679,6 +679,12 @@ function toolSummary(name, args = {}) {
 			return [args.pattern, args.path].filter(Boolean).join("  in  ");
 		case "ls":
 			return first("path") ?? "";
+		case "inspect_image": {
+			const paths = Array.isArray(args.paths) ? args.paths : [];
+			const count = paths.length === 1 ? "1 image" : `${paths.length} images`;
+			const question = first("question") ?? "";
+			return [count, question].filter(Boolean).join("  ·  ");
+		}
 		default: {
 			if (!args || Object.keys(args).length === 0) return "";
 			const json = safeJson(args);
@@ -702,6 +708,8 @@ function toolIconName(name) {
 			return "search";
 		case "ls":
 			return "folder";
+		case "inspect_image":
+			return "image";
 		default:
 			return "wrench";
 	}
